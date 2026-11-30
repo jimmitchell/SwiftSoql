@@ -236,19 +236,26 @@ struct QueryWorkspace: View {
     }
 
     /// Asks where to save, then exports every row there.
+    ///
+    /// This runs from a button in the "Export which rows?" dialog, which on macOS is a sheet and
+    /// the key window. A save panel attached to that sheet closes along with it, so the panel
+    /// goes on the sheet's parent window, once the dialog has gone.
     private func chooseFileForAllRows() {
         let format = exportFormat
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [format == .json ? .json : .commaSeparatedText]
-        panel.nameFieldStringValue = "Query Results." + format.rawValue
-        let export = { (response: NSApplication.ModalResponse) in
-            guard response == .OK, let url = panel.url else { return }
-            Task { await model.exportAll(to: url, format: format) }
-        }
-        if let window = NSApp.keyWindow {
-            panel.beginSheetModal(for: window, completionHandler: export)
-        } else {
-            panel.begin(completionHandler: export)
+        let window = NSApp.keyWindow.map { $0.sheetParent ?? $0 }
+        DispatchQueue.main.async {
+            let panel = NSSavePanel()
+            panel.allowedContentTypes = [format == .json ? .json : .commaSeparatedText]
+            panel.nameFieldStringValue = "Query Results." + format.rawValue
+            let export = { (response: NSApplication.ModalResponse) in
+                guard response == .OK, let url = panel.url else { return }
+                Task { await model.exportAll(to: url, format: format) }
+            }
+            if let window {
+                panel.beginSheetModal(for: window, completionHandler: export)
+            } else {
+                panel.begin(completionHandler: export)
+            }
         }
     }
 
